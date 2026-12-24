@@ -1,12 +1,12 @@
 # Samsung Audio Eraser Desktop
 
-A local desktop recreation of the Samsung Video Audio Eraser workflow. It separates an input track into vocals, drums, bass, and other, then mixes the selected vocal and accompaniment levels into a new WAV or video file. The source file is preserved.
+A local desktop audio eraser. It separates an input track into vocals, drums, bass, and other, lets you adjust each stem independently, then mixes them into a new WAV or video file. The source file is preserved.
 
 ## What the APK established
 
-REA examined com.samsung.android.video 7.4.00.6 (APK SHA-256 35f5629bd518a507e47b24b5e185e47589b5a2b8a9b0f9f5bfa7e234356844ba). The player writes state and playback status to Samsung's AudioEraserProvider, then observes GLOBAL_AUDIO_ERASER_STATE_CHANGED. The actual Samsung DSP/provider implementation is not in this APK.
+Static analysis of com.samsung.android.video 7.4.00.6 (APK SHA-256 `35f5629bd518a507e47b24b5e185e47589b5a2b8a9b0f9f5bfa7e234356844ba`) found that the player writes state and playback status through a content provider and listens for an Audio Eraser state broadcast. SoundAlive 16.1.32 analysis found the exported `SAContentProvider`, its handling of `INSTANT_AUDIO_ERASER_STATE` and `INSTANT_AUDIO_ERASER_STATUS`, and broadcasts to SystemUI. The provider authority differs between these two APKs, so the findings describe related client and system status paths rather than a verified single end-to-end interface.
 
-This desktop app recreates the local workflow with Demucs htdemucs. Its four stems are music-source categories, so speech in a video may be imperfectly separated and environmental sounds are not individually classified. That is a design choice based on the available APK evidence, not a claim of Samsung algorithm equivalence.
+The PC version provides a comparable offline workflow using Demucs `htdemucs`. It automatically selects CUDA, Apple MPS, or CPU when available, mixes the four stems independently, and processes the final mix in chunks to limit memory use on longer files. Demucs stems are music-source categories, so speech in a video may be imperfectly separated and environmental sounds are not individually classified.
 
 ## Requirements
 
@@ -35,7 +35,7 @@ Install FFmpeg separately with a package manager such as Homebrew, winget, or ap
 ## Use
 
 1. Open an audio or video file.
-2. Choose whether to reduce vocals or reduce accompaniment, or set both sliders.
+2. Adjust the vocal, drum, bass, and other stem levels independently, or choose a preset.
 3. Choose an output directory and optionally export the four separated stems.
 4. Start processing. Audio inputs produce WAV output. Video inputs produce MP4 with the original video stream and the processed audio.
 

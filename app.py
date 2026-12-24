@@ -8,7 +8,7 @@ import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
-from audio_engine import check_dependencies, process_media
+from audio_engine import DEFAULT_STEM_LEVELS, STEM_NAMES, check_dependencies, process_media
 
 
 BACKGROUND = "#101315"
@@ -23,15 +23,17 @@ class AudioEraserApp(tk.Tk):
     def __init__(self) -> None:
         super().__init__()
         self.title("Audio Eraser · Desktop")
-        self.geometry("960x720")
-        self.minsize(820, 650)
+        self.geometry("980x900")
+        self.minsize(820, 780)
         self.configure(background=BACKGROUND)
         self.source_path: Path | None = None
         self.output_path: Path | None = None
         self.events: queue.Queue[tuple[str, object]] = queue.Queue()
         self.processing = False
-        self.vocals_value = tk.DoubleVar(value=0.25)
-        self.accompaniment_value = tk.DoubleVar(value=1.0)
+        self.stem_values = {
+            name: tk.DoubleVar(value=level)
+            for name, level in zip(STEM_NAMES, DEFAULT_STEM_LEVELS)
+        }
         self.export_stems_value = tk.BooleanVar(value=True)
         self.slider_scales: dict[str, tk.Scale] = {}
         self.slider_labels: dict[str, tk.Label] = {}
@@ -52,8 +54,8 @@ class AudioEraserApp(tk.Tk):
         header = tk.Frame(outer, bg=BACKGROUND)
         header.pack(fill="x", pady=(0, 26))
         tk.Label(header, text="AUDIO ERASER", bg=BACKGROUND, fg=ACCENT, font=("Arial", 10, "bold")).pack(anchor="w")
-        tk.Label(header, text="让声音各归其位", bg=BACKGROUND, fg=TEXT, font=("Arial", 28, "bold")).pack(anchor="w", pady=(8, 4))
-        tk.Label(header, text="本地分离人声与伴奏，调整后导出新的音频或视频。", bg=BACKGROUND, fg=MUTED, font=("Arial", 12)).pack(anchor="w")
+        tk.Label(header, text="逐类调节声音", bg=BACKGROUND, fg=TEXT, font=("Arial", 28, "bold")).pack(anchor="w", pady=(8, 4))
+        tk.Label(header, text="本地分离人声、鼓、低音和其他声音，再分别调节并导出。", bg=BACKGROUND, fg=MUTED, font=("Arial", 12)).pack(anchor="w")
 
         input_card = self._card(outer, "01  ·  选择媒体")
         input_card.pack(fill="x", pady=(0, 16))
@@ -63,16 +65,22 @@ class AudioEraserApp(tk.Tk):
         self.file_label.pack(side="left", fill="x", expand=True, padx=(0, 18))
         self._button(input_row, "浏览文件", self._choose_file, primary=True).pack(side="right")
 
-        settings = self._card(outer, "02  ·  调整分离结果")
+        settings = self._card(outer, "02  ·  调整声音类别")
         settings.pack(fill="x", pady=(0, 16))
         presets = tk.Frame(settings, bg=PANEL)
         presets.pack(fill="x", padx=20, pady=(0, 16))
-        self._button(presets, "去除人声", lambda: self._set_levels(0.0, 1.0)).pack(side="left", padx=(0, 8))
-        self._button(presets, "仅保留人声", lambda: self._set_levels(1.0, 0.0)).pack(side="left", padx=8)
-        self._button(presets, "完整混合", lambda: self._set_levels(1.0, 1.0)).pack(side="left", padx=8)
-        self._slider(settings, "人声保留", "减弱", "完整", "vocals", self.vocals_value)
-        self._slider(settings, "伴奏与环境保留", "减弱", "完整", "accompaniment", self.accompaniment_value)
-        check = ttk.Checkbutton(settings, text="同时导出人声、鼓、低音和其他四条分离轨", variable=self.export_stems_value)
+        self._button(presets, "去除人声", lambda: self._set_levels((0.0, 1.0, 1.0, 1.0))).pack(side="left", padx=(0, 8))
+        self._button(presets, "仅保留人声", lambda: self._set_levels((1.0, 0.0, 0.0, 0.0))).pack(side="left", padx=8)
+        self._button(presets, "完整混合", lambda: self._set_levels((1.0, 1.0, 1.0, 1.0))).pack(side="left", padx=8)
+        stem_labels = {
+            "vocals": "人声",
+            "drums": "鼓与打击乐",
+            "bass": "低音",
+            "other": "其他声音",
+        }
+        for name in STEM_NAMES:
+            self._slider(settings, stem_labels[name], "静音", "完整", name, self.stem_values[name])
+        check = ttk.Checkbutton(settings, text="同时导出四条分离音轨", variable=self.export_stems_value)
         check.pack(anchor="w", padx=20, pady=(4, 18))
 
         output_card = self._card(outer, "03  ·  输出位置")
@@ -142,10 +150,9 @@ class AudioEraserApp(tk.Tk):
         variable.set(value)
         value_label.configure(text=f"{round(value * 100)}%")
 
-    def _set_levels(self, vocals: float, accompaniment: float) -> None:
-        self.vocals_value.set(vocals)
-        self.accompaniment_value.set(accompaniment)
-        for key, value in (("vocals", vocals), ("accompaniment", accompaniment)):
+    def _set_levels(self, levels: tuple[float, float, float, float]) -> None:
+        for key, value in zip(STEM_NAMES, levels):
+            self.stem_values[key].set(value)
             self.slider_scales[key].set(value * 100)
             self.slider_labels[key].configure(text=f"{round(value * 100)}%")
 
@@ -190,16 +197,32 @@ class AudioEraserApp(tk.Tk):
         self.progress.start(12)
         worker = threading.Thread(
             target=self._process_worker,
-            args=(self.source_path, output_directory, self.vocals_value.get(), self.accompaniment_value.get(), self.export_stems_value.get()),
+            args=(
+                self.source_path,
+                output_directory,
+                tuple(self.stem_values[name].get() for name in STEM_NAMES),
+                self.export_stems_value.get(),
+            ),
             daemon=True,
         )
         worker.start()
 
-    def _process_worker(self, source: Path, output: Path, vocals: float, accompaniment: float, export_stems: bool) -> None:
+    def _process_worker(
+        self,
+        source: Path,
+        output: Path,
+        stem_levels: tuple[float, float, float, float],
+        export_stems: bool,
+    ) -> None:
         try:
             result = process_media(
-                source, output, vocals, accompaniment, export_stems,
-                lambda text: self.events.put(("status", text)),
+                source=source,
+                output_directory=output,
+                vocals_level=1.0,
+                accompaniment_level=1.0,
+                export_stems=export_stems,
+                status=lambda text: self.events.put(("status", text)),
+                stem_levels=stem_levels,
             )
             self.events.put(("success", result.output_path))
         except Exception as error:
