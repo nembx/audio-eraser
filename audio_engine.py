@@ -12,10 +12,13 @@ from typing import Callable
 
 import numpy as np
 
+from ffmpeg_setup import find_ffmpeg
+
 
 VIDEO_EXTENSIONS = {".3gp", ".avi", ".m4v", ".mkv", ".mov", ".mp4", ".webm", ".wmv"}
 STEM_NAMES = ("vocals", "drums", "bass", "other")
 DEFAULT_STEM_LEVELS = (0.25, 1.0, 1.0, 1.0)
+FFMPEG_MISSING = "找不到 FFmpeg，请运行 ffmpeg_setup.py 下载。"
 
 
 @dataclass(frozen=True)
@@ -26,8 +29,8 @@ class ProcessResult:
 
 def check_dependencies() -> list[str]:
     problems: list[str] = []
-    if shutil.which("ffmpeg") is None:
-        problems.append("FFmpeg is missing from PATH.")
+    if find_ffmpeg() is None:
+        problems.append(FFMPEG_MISSING)
     try:
         import demucs  # noqa: F401
     except ImportError:
@@ -146,6 +149,9 @@ def process_media(
     output_directory = output_directory.expanduser().resolve()
     if not source.is_file():
         raise FileNotFoundError(f"Input file not found: {source}")
+    ffmpeg = find_ffmpeg()
+    if ffmpeg is None:
+        raise RuntimeError(FFMPEG_MISSING)
     output_directory.mkdir(parents=True, exist_ok=True)
     is_video = source.suffix.lower() in VIDEO_EXTENSIONS
     output_path, selected_stems_directory = _output_paths(source, output_directory, is_video)
@@ -157,7 +163,7 @@ def process_media(
         status("正在读取音频")
         _run(
             [
-                "ffmpeg", "-y", "-i", str(source), "-vn", "-ac", "2", "-ar", "44100",
+                ffmpeg, "-y", "-i", str(source), "-vn", "-ac", "2", "-ar", "44100",
                 "-c:a", "pcm_" + "s16le", str(extracted_audio),
             ],
             status,
@@ -187,7 +193,7 @@ def process_media(
         if is_video:
             _run(
                 [
-                    "ffmpeg", "-y", "-i", str(source), "-i", str(mixed_audio), "-map", "0:v:0",
+                    ffmpeg, "-y", "-i", str(source), "-i", str(mixed_audio), "-map", "0:v:0",
                     "-map", "1:a:0", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k",
                     "-shortest", str(partial_output),
                 ],

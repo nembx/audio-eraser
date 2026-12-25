@@ -1,4 +1,5 @@
 .venv/
+.ffmpeg/
 __pycache__/
 *.py[cod]
 *.partial.wav
